@@ -9,17 +9,19 @@ from sklearn.pipeline import make_pipeline
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
 from data import calc_pos_weight, load_splits
 from features import last_step_features, summary_features, stat_param_names
-from metrics import best_threshold, evaluate, report, save_hyp_tuning_results
+from metrics import best_threshold, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("random_forest")
 PARAMS = CONFIG["params"]
 
 # Run: python src/random_forest.py for training
 #      python src/random_forest.py --hyp_tuning --model rf_summary --trials 30 for W&B sweep
+#      python src/random_forest.py --seed_check --model rf_summary   to re-train the top 5 sweep trials with 3 seeds
 parser = argparse.ArgumentParser()
 parser.add_argument("--n_estimators", type=int, default=PARAMS["n_estimators"])
 parser.add_argument("--seed", type=int, default=SEED)
 parser.add_argument("--hyp_tuning", action="store_true")
+parser.add_argument("--seed_check", action="store_true")
 parser.add_argument("--model", default="rf_summary", choices=["rf_last", "rf_summary"])
 parser.add_argument("--trials", type=int, default=20)
 args = parser.parse_args()
@@ -87,10 +89,26 @@ def hyperparameter_tuning(name, make_features, trials):
     save_hyp_tuning_results(name, results, "val_CSS")
 
 
+def tuning_seed_check(name, make_features, seeds=(SEED, SEED + 1, SEED + 2)):
+    """Before selecting the optimal hyperparameters, re-train the top 5 tuning trials with different seeds to see how much validation CSS changes by chance."""
+    train_x, val_x = make_features(X_train), make_features(X_val)
+    runs = []
+    for rank, params in enumerate(load_top_trials(name, "val_CSS"), start=1):
+        params["max_depth"] = None if pd.isna(params["max_depth"]) else int(params["max_depth"])  # empty = no limit
+        for seed in seeds:
+            prob_val = make_model(params, seed).fit(train_x, y_train).predict_proba(val_x)[:, 1]
+            css = evaluate(y_val, prob_val, best_threshold(y_val, prob_val))["CSS"]
+            runs.append({"trial": rank, **params, "seed": seed, "val_CSS": css})
+            print(f"trial {rank} seed {seed}: val CSS={css:.4f}")
+    save_seed_check_results(name, runs, "val_CSS")
+
+
 feature_extractors = {"rf_last": last_step_features, "rf_summary": summary_features}
 
 if args.hyp_tuning:
     hyperparameter_tuning(args.model, feature_extractors[args.model], args.trials)
+elif args.seed_check:
+    tuning_seed_check(args.model, feature_extractors[args.model])
 else:
     # training with the default numbers or config
     # model using latest measurement only (24 features)

@@ -16,6 +16,7 @@ from sklearn.metrics import (
 from config import RESULTS_DIR, ROOT
 
 CONFUSION_DIR = ROOT / "plots" / "confusion_matrices"
+TUNING_DIR = RESULTS_DIR / "hyperparameter_tuning"
 
 
 def evaluate(y_true, prob, threshold=0.5):
@@ -86,11 +87,27 @@ def report(name, y_val, prob_val, y_test, prob_test, tune_threshold=True, folder
 
 def save_hyp_tuning_results(name, trials, score):
     """All trials of a W&B sweep and the best settings."""
-    folder = RESULTS_DIR / "hyperparameter_tuning"
-    folder.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(trials).sort_values(score, ascending=False).to_csv(folder / f"{name}_trials.csv", index=False)
+    TUNING_DIR.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(trials).sort_values(score, ascending=False).to_csv(TUNING_DIR / f"{name}_trials.csv", index=False)
     best_trial = max(trials, key=lambda trial: trial[score])
     best = {k: v for k, v in best_trial.items() if k not in (score, "threshold")}
-    (folder / f"{name}_best_params.json").write_text(json.dumps(best, indent=2))
+    (TUNING_DIR / f"{name}_best_params.json").write_text(json.dumps(best, indent=2))
     print(f"Best validation CSS {best_trial[score]:.4f} with {best}")
-    print(f"Saved in {folder}")
+    print(f"Saved in {TUNING_DIR}")
+
+
+def load_top_trials(name, score, n=5):
+    """Settings of the n best trials of a W&B sweep, best first."""
+    # round_trip: read the floats back exactly as saved
+    trials = pd.read_csv(TUNING_DIR / f"{name}_trials.csv", float_precision="round_trip").nlargest(n, score)
+    return trials.drop(columns=[score, "threshold"], errors="ignore").to_dict("records")
+
+
+def save_seed_check_results(name, runs, score):
+    """Score of each top trial across seeds. If the gap between trial means is not bigger than the std, they are tied."""
+    runs = pd.DataFrame(runs)
+    summary = runs.groupby("trial")[score].agg(["mean", "std", "min", "max"]).sort_values("mean", ascending=False)
+    runs.to_csv(TUNING_DIR / f"{name}_seed_check.csv", index=False)
+    summary.to_csv(TUNING_DIR / f"{name}_seed_check_summary.csv")
+    print(summary.round(4).to_string())
+    print(f"Saved in {TUNING_DIR}")

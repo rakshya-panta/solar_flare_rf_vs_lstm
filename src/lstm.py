@@ -1,25 +1,35 @@
 import argparse
 import copy
+import os
 
 import numpy as np
+import pandas as pd
 import torch
 import wandb
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from config import MODELS_DIR, SEED, load_model_config
+from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
 from data import calc_pos_weight, load_splits
-from metrics import CONFUSION_DIR, best_threshold, evaluate, report, save_hyp_tuning_results
+from metrics import CONFUSION_DIR, best_threshold, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("lstm")
 PARAMS = CONFIG["params"]
 
 # Run: python src/lstm.py               to train lstm_last, lstm_shuffled and lstm_ordered
+#      python src/lstm.py --seed 43     to train them with another seed
 #      python src/lstm.py --hyp_tuning        for W&B sweep over the search space in the config (on lstm_ordered)
+#      python src/lstm.py --seed_check        to re-train the top 5 sweep trials with 3 seeds
 parser = argparse.ArgumentParser()
+parser.add_argument("--seed", type=int, default=SEED)
 parser.add_argument("--hyp_tuning", action="store_true")
+parser.add_argument("--seed_check", action="store_true")
 parser.add_argument("--trials", type=int, default=20)
 args = parser.parse_args()
+RANDOM_SEED = args.seed
+FOLDER = ""
+if RANDOM_SEED != SEED:  # try other seeds to check stability
+    FOLDER = f"extra_seeds/lstm/seed_{RANDOM_SEED}"
 
 if torch.cuda.is_available():
     device = "cuda"
@@ -27,6 +37,10 @@ elif torch.backends.mps.is_available():
     device = "mps"
 else:
     device = "cpu"
+
+# Same results for the same seed
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+torch.use_deterministic_algorithms(True)
 
 
 class FlareLSTM(nn.Module):
@@ -61,7 +75,7 @@ def load_standardized_splits():
 
 def shuffle_time(X):
     """Randomly reorder the 60 time steps inside each instance."""
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(RANDOM_SEED)
     X = X.copy()
     for instance in X:
         rng.shuffle(instance)
@@ -82,9 +96,9 @@ def predict(model, X):
     return torch.sigmoid(predict_logits(model, X)).cpu().numpy()
 
 
-def fit(X_train, y_train, X_val, y_val, params, on_epoch=None):
+def fit(X_train, y_train, X_val, y_val, params, on_epoch=None, seed=SEED):
     """Train with early stopping on validation CSS. Returns the model at the epoch with best CSS."""
-    torch.manual_seed(SEED)
+    torch.manual_seed(seed)
     pos_weight = params["pos_weight"]  # weight of an M/X instance in the loss
     if pos_weight == "full_weight":
         pos_weight = calc_pos_weight(y_train)
@@ -119,6 +133,8 @@ def fit(X_train, y_train, X_val, y_val, params, on_epoch=None):
                 "train_loss": np.mean(losses), "val_loss": val_loss,
                 "train_CSS": train_scores["CSS"], "train_TSS": train_scores["TSS"], "train_HSS": train_scores["HSS"],
                 "val_CSS": val_scores["CSS"], "val_TSS": val_scores["TSS"], "val_HSS": val_scores["HSS"],
+                "val_precision": val_scores["precision"], "val_recall": val_scores["recall"],
+                "val_F1": val_scores["F1"], "val_ROC-AUC": val_scores["ROC-AUC"],
             })
 
         if val_css > best_css:
@@ -132,27 +148,42 @@ def fit(X_train, y_train, X_val, y_val, params, on_epoch=None):
     return model, best_css
 
 
+def sections(metrics):
+    """train_loss to train/loss, so W&B shows train/ and val/ charts in separate sections."""
+    return {key.replace("_", "/", 1): value for key, value in metrics.items()}
+
+
 def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
-    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=name, config={
+    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=f"{name} seed={RANDOM_SEED}", config={
         **PARAMS,
         "sequence_length": X_train.shape[1],
-        "seed": SEED,
+        "seed": RANDOM_SEED,
     })
+    run.define_metric("epoch")
+    run.define_metric("train/*", step_metric="epoch")
+    run.define_metric("val/*", step_metric="epoch")
+
+    history = []  # scores of every epoch
 
     def log(epoch, metrics):
-        print(f"{name} epoch {epoch}: loss={metrics['train_loss']:.4f}  val loss={metrics['val_loss']:.4f}  val CSS={metrics['val_CSS']:.3f}")
-        wandb.log({"epoch": epoch, **metrics})
+        wandb.log({"epoch": epoch, **sections(metrics)})
+        history.append({"epoch": epoch, **metrics})
 
-    model, _ = fit(X_train, y_train, X_val, y_val, PARAMS, on_epoch=log)
-    torch.save(model.state_dict(), MODELS_DIR / f"{name}.pt")
-    results = report(name, y_val, predict(model, X_val), y_test, predict(model, X_test))
+    model, _ = fit(X_train, y_train, X_val, y_val, PARAMS, on_epoch=log, seed=RANDOM_SEED)
+    if RANDOM_SEED == SEED:
+        torch.save(model.state_dict(), MODELS_DIR / f"{name}.pt")
 
-    # Final scores of the best epoch, plus its confusion matrix
-    run.summary["threshold"] = results["threshold"]
-    for split in ["val", "test"]:
-        for metric, value in results[split].items():
-            run.summary[f"{split}_{metric}"] = value
-    wandb.log({"confusion_matrix": wandb.Image(str(CONFUSION_DIR / f"confusion_matrix_{name}.png"))})
+    epochs_dir = RESULTS_DIR / FOLDER / "lstm_epochs"
+    epochs_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(history).to_csv(epochs_dir / f"{name}.csv", index=False)
+
+    best = max(history, key=lambda row: row["val_CSS"])
+    epochs = {"best_epoch": best["epoch"], "epochs_run": len(history)}
+    results = report(name, y_val, predict(model, X_val), y_test, predict(model, X_test), folder=FOLDER)
+
+    run.summary.update({"threshold": results["threshold"], **epochs, **sections(best)})
+    wandb.log({f"test/{metric}": value for metric, value in results["test"].items()})
+    wandb.log({"confusion_matrix": wandb.Image(str(CONFUSION_DIR / FOLDER / f"confusion_matrix_{name}.png"))})
     run.finish()
 
 
@@ -167,7 +198,6 @@ def hyperparameter_tuning(X_train, y_train, X_val, y_val, trials):
                         f"lr={params['learning_rate']:.1e} wd={params['weight_decay']:.1e} batch={params['batch_size']} weight={params['pos_weight']:.1f}")
 
             def log(epoch, metrics):
-                print(f"trial {len(results) + 1} epoch {epoch}: val CSS={metrics['val_CSS']:.3f}")
                 run.log({"epoch": epoch, **metrics})
 
             _, best_css = fit(X_train, y_train, X_val, y_val, params, on_epoch=log)
@@ -180,11 +210,24 @@ def hyperparameter_tuning(X_train, y_train, X_val, y_val, trials):
     save_hyp_tuning_results("lstm", results, "best_val_CSS")
 
 
+def tuning_seed_check(X_train, y_train, X_val, y_val, seeds=(SEED, SEED + 1, SEED + 2)):
+    """Before selecting the optimal hyperparameters, re-train the top 5 tuning trials with different seeds to see how much validation CSS changes by chance."""
+    runs = []
+    for rank, trial in enumerate(load_top_trials("lstm", "best_val_CSS"), start=1):
+        for seed in seeds:
+            _, css = fit(X_train, y_train, X_val, y_val, {**PARAMS, **trial}, seed=seed)
+            runs.append({"trial": rank, **trial, "seed": seed, "best_val_CSS": css})
+            print(f"trial {rank} seed {seed}: best val CSS={css:.4f}")
+    save_seed_check_results("lstm", runs, "best_val_CSS")
+
+
 (X_train, y_train), (X_val, y_val), (X_test, y_test) = load_standardized_splits()
 
 if args.hyp_tuning:
     # Search on full ordered sequences
     hyperparameter_tuning(X_train, y_train, X_val, y_val, args.trials)
+elif args.seed_check:
+    tuning_seed_check(X_train, y_train, X_val, y_val)
 else:
     # Latest measurement only (a sequence of length 1)
     train("lstm_last", X_train[:, -1:], y_train, X_val[:, -1:], y_val, X_test[:, -1:], y_test)
