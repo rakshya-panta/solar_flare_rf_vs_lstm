@@ -18,18 +18,22 @@ PARAMS = CONFIG["params"]
 
 # Run: python src/lstm.py               to train lstm_last, lstm_shuffled and lstm_ordered
 #      python src/lstm.py --seed 43     to train them with another seed
-#      python src/lstm.py --hyp_tuning        for W&B sweep over the search space in the config (on lstm_ordered)
+#      python src/lstm.py --fixed_threshold   to train them with threshold 0.5 instead of tuning it on validation
+#      python src/lstm.py --hyp_tuning       for W&B sweep over the search space in the config (on lstm_ordered)
 #      python src/lstm.py --seed_check        to re-train the top 5 sweep trials with 3 seeds
 parser = argparse.ArgumentParser()
 parser.add_argument("--seed", type=int, default=SEED)
 parser.add_argument("--hyp_tuning", action="store_true")
 parser.add_argument("--seed_check", action="store_true")
 parser.add_argument("--trials", type=int, default=20)
+parser.add_argument("--fixed_threshold", action="store_true")
 args = parser.parse_args()
 RANDOM_SEED = args.seed
 FOLDER = ""
 if RANDOM_SEED != SEED:  # try other seeds to check stability
     FOLDER = f"extra_seeds/lstm/seed_{RANDOM_SEED}"
+if args.fixed_threshold:
+    FOLDER = os.path.join(FOLDER, "fixed_threshold")
 
 if torch.cuda.is_available():
     device = "cuda"
@@ -123,7 +127,7 @@ def fit(X_train, y_train, X_val, y_val, params, on_epoch=None, seed=SEED):
         # Validation CSS at its best threshold, so different M/X weights are compared fairly
         val_logits = predict_logits(model, X_val)
         prob_val = torch.sigmoid(val_logits).cpu().numpy()
-        threshold = best_threshold(y_val, prob_val)
+        threshold = 0.5 if args.fixed_threshold else best_threshold(y_val, prob_val)
         val_scores = evaluate(y_val, prob_val, threshold)
         train_scores = evaluate(y_train, predict(model, X_train), threshold)  # same threshold as validation
         val_loss = loss_fn(val_logits, torch.from_numpy(y_val).float().to(device)).item()
@@ -154,10 +158,12 @@ def sections(metrics):
 
 
 def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
-    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=f"{name} seed={RANDOM_SEED}", config={
+    run_name = f"{name} seed={RANDOM_SEED}" + (" threshold=0.5" if args.fixed_threshold else "")
+    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=run_name, config={
         **PARAMS,
         "sequence_length": X_train.shape[1],
         "seed": RANDOM_SEED,
+        "fixed_threshold": args.fixed_threshold,
     })
     run.define_metric("epoch")
     run.define_metric("train/*", step_metric="epoch")
@@ -170,7 +176,7 @@ def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
         history.append({"epoch": epoch, **metrics})
 
     model, _ = fit(X_train, y_train, X_val, y_val, PARAMS, on_epoch=log, seed=RANDOM_SEED)
-    if RANDOM_SEED == SEED:
+    if RANDOM_SEED == SEED and not args.fixed_threshold:
         torch.save(model.state_dict(), MODELS_DIR / f"{name}.pt")
 
     epochs_dir = RESULTS_DIR / FOLDER / "lstm_epochs"
@@ -179,7 +185,8 @@ def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
 
     best = max(history, key=lambda row: row["val_CSS"])
     epochs = {"best_epoch": best["epoch"], "epochs_run": len(history)}
-    results = report(name, y_val, predict(model, X_val), y_test, predict(model, X_test), folder=FOLDER)
+    results = report(name, y_val, predict(model, X_val), y_test, predict(model, X_test),
+                     tune_threshold=not args.fixed_threshold, folder=FOLDER)
 
     run.summary.update({"threshold": results["threshold"], **epochs, **sections(best)})
     wandb.log({f"test/{metric}": value for metric, value in results["test"].items()})
