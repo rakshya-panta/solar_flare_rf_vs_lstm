@@ -9,7 +9,7 @@ from sklearn.pipeline import make_pipeline
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
 from data import calc_pos_weight, load_splits
 from features import last_step_features, summary_features, stat_param_names
-from metrics import best_threshold, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
+from metrics import evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("random_forest")
 PARAMS = CONFIG["params"]
@@ -62,7 +62,7 @@ def run(name, make_features):
 
     prob_val = model.predict_proba(make_features(X_val))[:, 1]
     prob_test = model.predict_proba(make_features(X_test))[:, 1]
-    report(name, y_val, prob_val, y_test, prob_test, folder=FOLDER)
+    report(name, y_val, prob_val, y_test, prob_test, tune_threshold=False, folder=FOLDER)  # threshold 0.5, same as LSTM
     return model
 
 
@@ -77,10 +77,9 @@ def hyperparameter_tuning(name, make_features, trials):
             run.name = f"trees={params['n_estimators']} leaf={params['min_samples_leaf']} depth={params['max_depth']} weight={params['pos_weight']:.1f}"
             model = make_model(params, SEED).fit(train_x, y_train)
             prob_val = model.predict_proba(val_x)[:, 1]
-            threshold = best_threshold(y_val, prob_val)
-            css = evaluate(y_val, prob_val, threshold)["CSS"]  # validation CSS at its best threshold
-            run.log({"val_CSS": css, "threshold": threshold})
-            results.append({**params, "threshold": threshold, "val_CSS": css})
+            css = evaluate(y_val, prob_val, 0.5)["CSS"]
+            run.log({"val_CSS": css})
+            results.append({**params, "val_CSS": css})
             print(f"trial {len(results)}: val CSS={css:.4f}  {params}")
 
     CONFIG["sweep"]["parameters"]["pos_weight"]["max"] = calc_pos_weight(y_train)
@@ -97,7 +96,7 @@ def tuning_seed_check(name, make_features, seeds=(SEED, SEED + 1, SEED + 2)):
         params["max_depth"] = None if pd.isna(params["max_depth"]) else int(params["max_depth"])  # empty = no limit
         for seed in seeds:
             prob_val = make_model(params, seed).fit(train_x, y_train).predict_proba(val_x)[:, 1]
-            css = evaluate(y_val, prob_val, best_threshold(y_val, prob_val))["CSS"]
+            css = evaluate(y_val, prob_val, 0.5)["CSS"]
             runs.append({"trial": rank, **params, "seed": seed, "val_CSS": css})
             print(f"trial {rank} seed {seed}: val CSS={css:.4f}")
     save_seed_check_results(name, runs, "val_CSS")

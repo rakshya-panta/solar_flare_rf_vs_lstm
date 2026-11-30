@@ -1,14 +1,14 @@
 # LSTM settings used for training
 params:
-  pos_weight: 4.224648139104581
-  hidden_size: 64
-  num_layers: 3
-  dropout: 0.11388069348531128
-  weight_decay: 0.007148373363777349
-  batch_size: 256
-  learning_rate: 0.0033627240576556204
-  max_epochs: 30
-  patience: 10 # early stopping
+  pos_weight: 9.988107470648846
+  hidden_size: 128
+  num_layers: 1
+  dropout: 0.47445884938994654
+  weight_decay: 2.236236007882727e-06
+  batch_size: 8192 # fixed: 25 updates per epoch
+  learning_rate: 0.0006330438750264255
+  max_epochs: 60
+  patience: 20 # early stopping
 wandb_project: data-mining-project-sf
 
 # Bayesian hyperparameter tuning
@@ -21,5 +21,5 @@ sweep:
     num_layers: {values: [1, 2, 3]}
     dropout: {distribution: uniform, min: 0.0, max: 0.5}
     weight_decay: {distribution: log_uniform_values, min: 1.0e-6, max: 1.0e-2}
-    batch_size: {values: [128, 256, 512]}
     learning_rate: {distribution: log_uniform_values, min: 1.0e-4, max: 1.0e-2}
+

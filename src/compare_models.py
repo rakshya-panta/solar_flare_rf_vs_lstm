@@ -14,8 +14,8 @@ for folder in sorted(RESULTS_DIR.glob("n_estimators_*"), key=lambda folder: int(
     for name in ["rf_last", "rf_summary"]:
         paths[f"{name} (n={n})"] = folder / f"{name}.json"
 
-# for name in ["lstm_last", "lstm_shuffled", "lstm_ordered"]:
-#     paths[name] = RESULTS_DIR / f"{name}.json"
+for name in ["lstm_last", "lstm_shuffled", "lstm_ordered"]:
+    paths[name] = RESULTS_DIR / f"{name}.json"
 
 # One row per model in each table
 val_rows, test_rows = {}, {}
@@ -44,32 +44,37 @@ def plot_scores(table, title, ylabel, file_name):
     print(f"Plot saved in {ROOT / 'plots' / file_name}")
 
 
-# Compare random forests only, on validation: number of trees, and last measurement vs 12 hour summary
-rf_rows = [name for name in val_table.index if name.startswith("rf_")]
-plot_scores(val_table.loc[rf_rows], "Random Forests on the validation set",
-            "Score on validation set (P4)", "rf_comparison.png")
+# Compare random forests only, on test: number of trees, and last measurement vs 12 hour summary
+rf_rows = [name for name in test_table.index if name.startswith("rf_")]
+plot_scores(test_table.loc[rf_rows], "Random Forests on the test set",
+            "Score on test set (P5)", "rf_comparison.png")
 
-# Final comparison on test: baseline vs the picked rf_summary
-final_rows = [name for name in ["baseline", f"rf_summary (n={DEFAULT_N_ESTIMATORS})"] if name in test_table.index]
-plot_scores(test_table.loc[final_rows], "Model comparison on the test set",
-            "Score on test set (P5)", "model_comparison.png")
+# Compare LSTMs only, on test: last measurement, shuffled and ordered 12 hours
+lstm_rows = [name for name in test_table.index if name.startswith("lstm_")]
+plot_scores(test_table.loc[lstm_rows], "LSTMs on the test set",
+            "Score on test set (P5)", "lstm_comparison.png")
+
+# Same input (last measurement only) on test: rf_last vs lstm_last
+plot_scores(test_table.loc[[f"rf_last (n={DEFAULT_N_ESTIMATORS})", "lstm_last"]], "Last measurement only on the test set",
+            "Score on test set (P5)", "rf_last_vs_lstm_last.png")
 
 
-# Plot validation scores of rf models for different numbers of trees choices
+# Plot validation scores of rf models for different numbers of trees choices (skipped if only one tree count)
 tree_counts = sorted(int(folder.name.split("_")[-1]) for folder in RESULTS_DIR.glob("n_estimators_*"))
-fig, axes = plt.subplots(3, 1, figsize=(7, 10.5))
-for ax, metric in zip(axes, ["ROC-AUC", "CSS", "F1"]):
-    for model, label, style in [("rf_last", "Last step (24 features)", "o-"),
-                                ("rf_summary", "12-h summary (120 features)", "s--")]:
-        values = [val_table.loc[f"{model} (n={n})", metric] for n in tree_counts]
-        ax.plot(range(len(tree_counts)), values, style, label=label)
-    ax.set_xticks(range(len(tree_counts)), tree_counts)
-    ax.set_xlabel("Number of trees")
-    ax.set_ylabel(f"Validation {metric}")
-    ax.legend(loc="lower right")
-fig.tight_layout()
-fig.savefig(ROOT / "plots" / "rf_n_estimators.png", dpi=200)
-print(f"Plot saved in {ROOT / 'plots' / 'rf_n_estimators.png'}")
+if len(tree_counts) > 1:
+    fig, axes = plt.subplots(3, 1, figsize=(7, 10.5))
+    for ax, metric in zip(axes, ["ROC-AUC", "CSS", "F1"]):
+        for model, label, style in [("rf_last", "Last step (24 features)", "o-"),
+                                    ("rf_summary", "12-h summary (120 features)", "s--")]:
+            values = [val_table.loc[f"{model} (n={n})", metric] for n in tree_counts]
+            ax.plot(range(len(tree_counts)), values, style, label=label)
+        ax.set_xticks(range(len(tree_counts)), tree_counts)
+        ax.set_xlabel("Number of trees")
+        ax.set_ylabel(f"Validation {metric}")
+        ax.legend(loc="lower right")
+    fig.tight_layout()
+    fig.savefig(ROOT / "plots" / "rf_n_estimators.png", dpi=200)
+    print(f"Plot saved in {ROOT / 'plots' / 'rf_n_estimators.png'}")
 
 # Plot feature importance (%) of rf_summary for the default number of trees
 rf_summary_importance = pd.read_csv(RESULTS_DIR / f"n_estimators_{DEFAULT_N_ESTIMATORS}" / "rf_summary_importance.csv", index_col=0)["importance"] * 100

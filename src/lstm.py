@@ -11,29 +11,26 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
 from data import calc_pos_weight, load_splits
-from metrics import CONFUSION_DIR, best_threshold, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
+from metrics import CONFUSION_DIR, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("lstm")
 PARAMS = CONFIG["params"]
 
 # Run: python src/lstm.py               to train lstm_last, lstm_shuffled and lstm_ordered
 #      python src/lstm.py --seed 43     to train them with another seed
-#      python src/lstm.py --fixed_threshold   to train them with threshold 0.5 instead of tuning it on validation
 #      python src/lstm.py --hyp_tuning       for W&B sweep over the search space in the config (on lstm_ordered)
 #      python src/lstm.py --seed_check        to re-train the top 5 sweep trials with 3 seeds
+# All scores use threshold 0.5.
 parser = argparse.ArgumentParser()
 parser.add_argument("--seed", type=int, default=SEED)
 parser.add_argument("--hyp_tuning", action="store_true")
 parser.add_argument("--seed_check", action="store_true")
 parser.add_argument("--trials", type=int, default=20)
-parser.add_argument("--fixed_threshold", action="store_true")
 args = parser.parse_args()
 RANDOM_SEED = args.seed
 FOLDER = ""
 if RANDOM_SEED != SEED:  # try other seeds to check stability
     FOLDER = f"extra_seeds/lstm/seed_{RANDOM_SEED}"
-if args.fixed_threshold:
-    FOLDER = os.path.join(FOLDER, "fixed_threshold")
 
 if torch.cuda.is_available():
     device = "cuda"
@@ -113,6 +110,26 @@ def fit(X_train, y_train, X_val, y_val, params, on_epoch=None, seed=SEED):
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([pos_weight], dtype=torch.float32, device=device))
     optimizer = torch.optim.Adam(model.parameters(), lr=params["learning_rate"], weight_decay=params["weight_decay"])
 
+    def score(epoch, train_loss):
+        """Train and validation scores at threshold 0.5. Returns validation CSS."""
+        val_logits = predict_logits(model, X_val)
+        prob_val = torch.sigmoid(val_logits).cpu().numpy()
+        val_scores = evaluate(y_val, prob_val, 0.5)
+        train_scores = evaluate(y_train, predict(model, X_train), 0.5)
+        val_loss = loss_fn(val_logits, torch.from_numpy(y_val).float().to(device)).item()
+        if on_epoch:
+            on_epoch(epoch, {
+                "train_loss": train_loss, "val_loss": val_loss,
+                "train_CSS": train_scores["CSS"], "train_TSS": train_scores["TSS"], "train_HSS": train_scores["HSS"],
+                "val_CSS": val_scores["CSS"], "val_TSS": val_scores["TSS"], "val_HSS": val_scores["HSS"],
+                "val_precision": val_scores["precision"], "val_recall": val_scores["recall"],
+                "val_F1": val_scores["F1"], "val_ROC-AUC": val_scores["ROC-AUC"],
+            })
+        return val_scores["CSS"]
+
+    # Epoch 0: scores before training, the starting point of the curves
+    score(0, loss_fn(predict_logits(model, X_train), torch.from_numpy(y_train).float().to(device)).item())
+
     best_css, best_state, epochs_without_gain = -1, None, 0
     for epoch in range(1, params["max_epochs"] + 1):
         model.train()
@@ -124,23 +141,7 @@ def fit(X_train, y_train, X_val, y_val, params, on_epoch=None, seed=SEED):
             optimizer.step()
             losses.append(loss.item())
 
-        # Validation CSS at its best threshold, so different M/X weights are compared fairly
-        val_logits = predict_logits(model, X_val)
-        prob_val = torch.sigmoid(val_logits).cpu().numpy()
-        threshold = 0.5 if args.fixed_threshold else best_threshold(y_val, prob_val)
-        val_scores = evaluate(y_val, prob_val, threshold)
-        train_scores = evaluate(y_train, predict(model, X_train), threshold)  # same threshold as validation
-        val_loss = loss_fn(val_logits, torch.from_numpy(y_val).float().to(device)).item()
-        val_css = val_scores["CSS"]
-        if on_epoch:
-            on_epoch(epoch, {
-                "train_loss": np.mean(losses), "val_loss": val_loss,
-                "train_CSS": train_scores["CSS"], "train_TSS": train_scores["TSS"], "train_HSS": train_scores["HSS"],
-                "val_CSS": val_scores["CSS"], "val_TSS": val_scores["TSS"], "val_HSS": val_scores["HSS"],
-                "val_precision": val_scores["precision"], "val_recall": val_scores["recall"],
-                "val_F1": val_scores["F1"], "val_ROC-AUC": val_scores["ROC-AUC"],
-            })
-
+        val_css = score(epoch, np.mean(losses))
         if val_css > best_css:
             best_css, best_state, epochs_without_gain = val_css, copy.deepcopy(model.state_dict()), 0
         else:
@@ -158,12 +159,10 @@ def sections(metrics):
 
 
 def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
-    run_name = f"{name} seed={RANDOM_SEED}" + (" threshold=0.5" if args.fixed_threshold else "")
-    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=run_name, config={
+    run = wandb.init(project=CONFIG["wandb_project"], group="lstm_training", name=f"{name} seed={RANDOM_SEED}", config={
         **PARAMS,
         "sequence_length": X_train.shape[1],
         "seed": RANDOM_SEED,
-        "fixed_threshold": args.fixed_threshold,
     })
     run.define_metric("epoch")
     run.define_metric("train/*", step_metric="epoch")
@@ -176,17 +175,17 @@ def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
         history.append({"epoch": epoch, **metrics})
 
     model, _ = fit(X_train, y_train, X_val, y_val, PARAMS, on_epoch=log, seed=RANDOM_SEED)
-    if RANDOM_SEED == SEED and not args.fixed_threshold:
+    if RANDOM_SEED == SEED:
         torch.save(model.state_dict(), MODELS_DIR / f"{name}.pt")
 
     epochs_dir = RESULTS_DIR / FOLDER / "lstm_epochs"
     epochs_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(history).to_csv(epochs_dir / f"{name}.csv", index=False)
 
-    best = max(history, key=lambda row: row["val_CSS"])
-    epochs = {"best_epoch": best["epoch"], "epochs_run": len(history)}
+    best = max(history[1:], key=lambda row: row["val_CSS"])  # history[0] is epoch 0, before training
+    epochs = {"best_epoch": best["epoch"], "epochs_run": len(history) - 1}
     results = report(name, y_val, predict(model, X_val), y_test, predict(model, X_test),
-                     tune_threshold=not args.fixed_threshold, folder=FOLDER)
+                     tune_threshold=False, folder=FOLDER)  # threshold 0.5
 
     run.summary.update({"threshold": results["threshold"], **epochs, **sections(best)})
     wandb.log({f"test/{metric}": value for metric, value in results["test"].items()})
