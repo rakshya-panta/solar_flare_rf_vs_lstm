@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
 from data import calc_pos_weight, load_splits
-from metrics import CONFUSION_DIR, evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
+from metrics import evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("lstm")
 PARAMS = CONFIG["params"]
@@ -189,7 +189,6 @@ def train(name, X_train, y_train, X_val, y_val, X_test, y_test):
 
     run.summary.update({"threshold": results["threshold"], **epochs, **sections(best)})
     wandb.log({f"test/{metric}": value for metric, value in results["test"].items()})
-    wandb.log({"confusion_matrix": wandb.Image(str(CONFUSION_DIR / FOLDER / f"confusion_matrix_{name}.png"))})
     run.finish()
 
 

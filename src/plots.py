@@ -145,6 +145,11 @@ def plot_missing_by_parameter():
 
 def plot_correlation():
     corr = last[PARAMS].corr(method="spearman")
+
+    # Each pair once (above the diagonal)
+    pairs = corr.values[np.triu_indices(len(PARAMS), 1)]
+    print(f"{(np.abs(pairs) > 0.8).sum()} of {len(pairs)} pairs have |rho| > 0.8")
+
     fig, ax = plt.subplots(figsize=(10, 9))
     image = ax.imshow(corr, cmap="RdBu", vmin=-1, vmax=1)
     ax.set_xticks(range(len(PARAMS)), PARAMS, rotation=90)

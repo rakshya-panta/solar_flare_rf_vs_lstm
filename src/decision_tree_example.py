@@ -1,10 +1,11 @@
 import argparse
+import json
 
 import matplotlib.pyplot as plt
 from sklearn.impute import SimpleImputer
 from sklearn.tree import DecisionTreeClassifier, plot_tree
 
-from config import ROOT, SEED, TRAIN
+from config import RESULTS_DIR, ROOT, SEED, TRAIN
 from data import load
 from features import stat_param_names, summary_features
 
@@ -16,14 +17,15 @@ args = parser.parse_args()
 # Training data, rf_summary
 X, y = load(TRAIN)
 x = SimpleImputer(strategy="median").fit_transform(summary_features(X))
+weight = json.load(open(RESULTS_DIR / "hyperparameter_tuning" / "rf_summary_selected_params.json"))["pos_weight"]
 
 # One depth only: the tree picks the single feature and cut-off that best separates M/X from no M/X
-tree = DecisionTreeClassifier(max_depth=1, criterion=args.criterion, random_state=SEED, class_weight="balanced").fit(x, y)
+tree = DecisionTreeClassifier(max_depth=1, criterion=args.criterion, random_state=SEED, class_weight={0: 1.0, 1: weight}).fit(x, y)
 
 # Information gain = impurity before the split - weighted impurity after it
 t = tree.tree_
 left, right = t.children_left[0], t.children_right[0]
-n = t.n_node_samples
+n = t.weighted_n_node_samples
 after = (n[left] * t.impurity[left] + n[right] * t.impurity[right]) / n[0]
 gain = t.impurity[0] - after
 

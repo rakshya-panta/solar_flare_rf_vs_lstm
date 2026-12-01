@@ -1,78 +1,54 @@
 # Solar Flare Prediction: Random Forest vs LSTM
 
-COSC 50303 Data Mining project
-
-Predicts whether an M- or X-class solar flare happens in the next 24 hours from 12 hours of
-magnetic-field measurements (SWAN-SF dataset), comparing a Random Forest with an LSTM.
+Predicts whether an M- or X-class flare happens in the next 24 hours from 12 hours of SWAN-SF
+magnetic-field data. Partitions 1–3 train, 4 validation, 5 test. All models use threshold 0.5.
 
 ## Setup
+
+Tested with Python 3.14.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+wandb login   # LSTM training and all tuning log to Weights & Biases
 ```
 
-## Steps
+Run every command from the project root.
 
-### Download the 5 SWAN-SF partitions
+## 1. Data
+
 ```bash
-python src/download_data.py
+python src/download_data.py   # SWAN-SF partitions 1-5 -> data/raw/
+python src/prepare_data.py    # 24 parameters, 60 steps -> data/processed/*.npz
+python src/explore_data.py    # class counts and missing values -> results/
+python src/plots.py           # data plots -> plots/
 ```
 
-### Preprocess the data to only keep 24 parameters and saves raw archives as .npz files
+## 2. Hyperparameter tuning (optional)
+
+The tuned values are already in [configs/](configs/), so skip this step to reproduce the reported results.
+
 ```bash
-python src/prepare_data.py
+python src/random_forest.py --hyp_tuning --model rf_summary   # 20-trial W&B sweep
+python src/random_forest.py --seed_check --model rf_summary   # top 5 trials, 3 seeds
+python src/lstm.py --hyp_tuning                               # 20-trial W&B sweep
+python src/lstm.py --seed_check
+python src/select_trials.py   # -> results/hyperparameter_tuning/*_selected_params.json
 ```
-### Explore the data and create plots to visualize them
+
+Copy the values from `*_selected_params.json` into `params` in [configs/random_forest.yaml](configs/random_forest.yaml) and [configs/lstm.yaml](configs/lstm.yaml).
+
+## 3. Train and evaluate
+
 ```bash
-python src/explore_data.py
-python src/plots.py
-```
-### Train and evaluate models
-```bash
-python src/baseline.py # always predict no flare
-python src/random_forest.py  # rf_last_timestamp and rf_summary
+python src/baseline.py        # always predicts "no flare"
+python src/random_forest.py   # rf_last, rf_summary
+python src/lstm.py            # lstm_last, lstm_shuffled, lstm_ordered
+python src/compare_models.py  # tables and comparison plots
 ```
 
-### Compare models
-```bash
-python src/compare_models.py
-```
-
-### (Optional) Random Forest experiments:
-```bash
-python src/random_forest.py --n_estimators 50              # different number of trees
-python src/random_forest.py --n_estimators 300 --seed 43   # different seeds
-```
-
-## Project structure
-
-```
-dm_project/
-├── src/
-│   ├── config.py
-│   ├── download_data.py
-│   ├── prepare_data.py
-│   ├── data.py
-│   ├── explore_data.py
-│   ├── plots.py
-│   ├── features.py
-│   ├── metrics.py
-│   ├── baseline.py
-│   ├── random_forest.py
-│   └── compare_models.py
-├── data/
-├── models/
-├── results/
-├── plots/
-├── requirements.txt
-```
-
-
-## Key choices
-
-- **Split:** partitions 1–3 train, 4 validation, 5 test (by time).
-- **Main metric:** CSS, TSS, HSS, ROC-AUC, F1 and others are also reported.
-- **Threshold:** chosen per model on validation to maximise CSS, then used unchanged on test.
-
+Results:
+- `results/val_results.csv`, `results/test_results.csv`: scores of every model
+- `plots/`: comparison plots, `plots/confusion_matrices/`: confusion matrices
+- `models/`: trained models
