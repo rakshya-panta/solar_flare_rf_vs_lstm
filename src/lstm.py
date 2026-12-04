@@ -10,7 +10,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
-from data import calc_pos_weight, load_splits
+from data import calc_pos_weight, load_standardized_splits
 from metrics import evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
 CONFIG = load_model_config("lstm")
@@ -55,23 +55,6 @@ class FlareLSTM(nn.Module):
     def forward(self, x):
         _, (h, _) = self.lstm(x)
         return self.out(self.dropout(h[-1])).squeeze(1)
-
-
-def standardize(X, mean, std):
-    X = (X - mean) / std
-    X = np.nan_to_num(X, nan=0.0, copy=False)  # missing value replaced with training mean
-    return X.astype(np.float32)
-
-
-def load_standardized_splits():
-    """Train, validation and test data, each parameter standardised with training-set statistics only."""
-    (X_train, y_train), (X_val, y_val), (X_test, y_test) = load_splits()
-    mean = np.nanmean(X_train, axis=(0, 1))
-    std = np.nanstd(X_train, axis=(0, 1)) + 1e-8
-    X_train = standardize(X_train, mean, std)
-    X_val = standardize(X_val, mean, std)
-    X_test = standardize(X_test, mean, std)
-    return (X_train, y_train), (X_val, y_val), (X_test, y_test)
 
 
 def shuffle_time(X):

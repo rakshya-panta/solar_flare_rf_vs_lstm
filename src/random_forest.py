@@ -3,11 +3,9 @@ import joblib
 import pandas as pd
 import wandb
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.impute import SimpleImputer
-from sklearn.pipeline import make_pipeline
 
 from config import MODELS_DIR, RESULTS_DIR, SEED, load_model_config
-from data import calc_pos_weight, load_splits
+from data import calc_pos_weight, load_standardized_splits
 from features import last_step_features, summary_features, stat_param_names
 from metrics import evaluate, load_top_trials, report, save_hyp_tuning_results, save_seed_check_results
 
@@ -31,23 +29,20 @@ FOLDER = f"n_estimators_{N_ESTIMATORS}"
 if RANDOM_SEED != SEED:  # try other seeds to check stability
     FOLDER = f"extra_seeds/n_estimators_{N_ESTIMATORS}/seed_{RANDOM_SEED}"
 
-(X_train, y_train), (X_val, y_val), (X_test, y_test) = load_splits()
+(X_train, y_train), (X_val, y_val), (X_test, y_test) = load_standardized_splits()  # same standardization and imputation as LSTM
 
 
 def make_model(params, seed):
     pos_weight = params["pos_weight"]
     if pos_weight == "full_weight":
         pos_weight = calc_pos_weight(y_train)
-    return make_pipeline(
-        SimpleImputer(strategy="median"), # fill missing values with median of each parameter
-        RandomForestClassifier(
-            n_estimators=params["n_estimators"],
-            min_samples_leaf=params["min_samples_leaf"],
-            max_depth=params["max_depth"],
-            class_weight={0: 1.0, 1: pos_weight},
-            n_jobs=-1,
-            random_state=seed,
-        ),
+    return RandomForestClassifier(
+        n_estimators=params["n_estimators"],
+        min_samples_leaf=params["min_samples_leaf"],
+        max_depth=params["max_depth"],
+        class_weight={0: 1.0, 1: pos_weight},
+        n_jobs=-1,
+        random_state=seed,
     )
 
 
@@ -118,5 +113,5 @@ else:
 
     # The importance of a feature is the total purity gained from all its splits, across all trees, all 120 features add up to 1.
     # this is to see which statistic and which parameter is most important for the rf_summary model
-    rf_summary_importance = pd.Series(rf_summary_model[-1].feature_importances_, index=stat_param_names(), name="importance")
+    rf_summary_importance = pd.Series(rf_summary_model.feature_importances_, index=stat_param_names(), name="importance")
     rf_summary_importance.sort_values(ascending=False).to_csv(RESULTS_DIR / FOLDER / "rf_summary_importance.csv")
