@@ -16,7 +16,7 @@ from metrics import evaluate, load_top_trials, report, save_hyp_tuning_results, 
 CONFIG = load_model_config("lstm")
 PARAMS = CONFIG["params"]
 
-# Run: python src/lstm.py               to train lstm_last, lstm_shuffled and lstm_ordered
+# Run: python src/lstm.py               to train lstm_last and lstm_ordered
 #      python src/lstm.py --seed 43     to train them with another seed
 #      python src/lstm.py --hyp_tuning       for W&B sweep over the search space in the config (on lstm_ordered)
 #      python src/lstm.py --seed_check        to re-train the top 5 sweep trials with 3 seeds
@@ -55,15 +55,6 @@ class FlareLSTM(nn.Module):
     def forward(self, x):
         _, (h, _) = self.lstm(x)
         return self.out(self.dropout(h[-1])).squeeze(1)
-
-
-def shuffle_time(X):
-    """Randomly reorder the 60 time steps inside each instance."""
-    rng = np.random.default_rng(RANDOM_SEED)
-    X = X.copy()
-    for instance in X:
-        rng.shuffle(instance)
-    return X
 
 
 def predict_logits(model, X):
@@ -219,9 +210,6 @@ elif args.seed_check:
 else:
     # Latest measurement only (a sequence of length 1)
     train("lstm_last", X_train[:, -1:], y_train, X_val[:, -1:], y_val, X_test[:, -1:], y_test)
-
-    # 12-hour history, order removed
-    train("lstm_shuffled", shuffle_time(X_train), y_train, shuffle_time(X_val), y_val, shuffle_time(X_test), y_test)
 
     # 12-hour history, in order
     train("lstm_ordered", X_train, y_train, X_val, y_val, X_test, y_test)
