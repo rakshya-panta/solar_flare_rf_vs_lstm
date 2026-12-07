@@ -1,8 +1,8 @@
 {
-  "dropout": 0.43984175286855287,
-  "hidden_size": 32,
-  "learning_rate": 0.006322321467929583,
-  "num_layers": 3,
-  "pos_weight": 2.2416693850031555,
-  "weight_decay": 0.00014383959965502636
+  "dropout": 0.47445884938994654,
+  "hidden_size": 128,
+  "learning_rate": 0.0006330438750264255,
+  "num_layers": 1,
+  "pos_weight": 9.988107470648846,
+  "weight_decay": 2.236236007882727e-06
 }

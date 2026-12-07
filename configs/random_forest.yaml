@@ -1,9 +1,9 @@
 # Random Forest settings used for training
 params:
-  n_estimators: 450
-  min_samples_leaf: 50
-  max_depth: 50
-  pos_weight: 12.710544255743594
+  n_estimators: 200
+  min_samples_leaf: 48
+  max_depth: 10
+  pos_weight: 13.848723293151927
 # Bayesian hyperparameter tuning
 wandb_project: data-mining-project-sf
 sweep:

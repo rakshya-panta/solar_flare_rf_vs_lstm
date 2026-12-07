@@ -1,12 +1,12 @@
 # LSTM settings used for training
 params:
-  pos_weight: 1.9341258913336816
-  hidden_size: 32
-  num_layers: 3
-  dropout: 0.37070692356737595
-  weight_decay: 0.00014743487319133147
+  pos_weight: 9.988107470648846
+  hidden_size: 128
+  num_layers: 1
+  dropout: 0.47445884938994654
+  weight_decay: 2.236236007882727e-06
   batch_size: 8192 # fixed: 25 updates per epoch
-  learning_rate: 0.006441791153573337
+  learning_rate: 0.0006330438750264255
   max_epochs: 60
   patience: 20 # early stopping
 wandb_project: data-mining-project-sf

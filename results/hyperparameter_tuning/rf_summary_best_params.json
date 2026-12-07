@@ -1,6 +1,6 @@
 {
-  "max_depth": 30,
-  "min_samples_leaf": 49,
-  "n_estimators": 450,
-  "pos_weight": 30.217877163118423
+  "max_depth": 10,
+  "min_samples_leaf": 48,
+  "n_estimators": 200,
+  "pos_weight": 13.848723293151927
 }

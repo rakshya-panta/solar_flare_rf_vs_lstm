@@ -14,7 +14,7 @@ for folder in sorted(RESULTS_DIR.glob("n_estimators_*"), key=lambda folder: int(
     for name in ["rf_last", "rf_summary"]:
         paths[f"{name} (n={n})"] = folder / f"{name}.json"
 
-for name in ["lstm_last", "lstm_ordered"]:
+for name in ["lstm_last", "lstm_shuffled", "lstm_ordered"]:
     paths[name] = RESULTS_DIR / f"{name}.json"
 
 # One row per model in each table
@@ -49,7 +49,7 @@ rf_rows = [name for name in test_table.index if name.startswith("rf_")]
 plot_scores(test_table.loc[rf_rows], "Random Forests on the test set",
             "Score on test set (P5)", "rf_comparison.png")
 
-# Compare LSTMs only, on test: last measurement and ordered 12 hours
+# Compare LSTMs only, on test: last measurement, shuffled and ordered 12 hours
 lstm_rows = [name for name in test_table.index if name.startswith("lstm_")]
 plot_scores(test_table.loc[lstm_rows], "LSTMs on the test set",
             "Score on test set (P5)", "lstm_comparison.png")
