@@ -69,13 +69,12 @@ def plot_confusion_matrix(name, results, folder=""):
 
 
 def report(name, y_val, prob_val, y_test, prob_test, tune_threshold=True, folder=""):
-    """tune_threshold=False for models that do not use a threshold (i.e., the baseline)."""
-    threshold = best_threshold(y_val, prob_val) if tune_threshold else None
-    cutoff = threshold if tune_threshold else 0.5
+    """tune_threshold=False uses the fixed threshold 0.5."""
+    threshold = best_threshold(y_val, prob_val) if tune_threshold else 0.5
     results = {
         "threshold": threshold,
-        "val": evaluate(y_val, prob_val, cutoff),
-        "test": evaluate(y_test, prob_test, cutoff),
+        "val": evaluate(y_val, prob_val, threshold),
+        "test": evaluate(y_test, prob_test, threshold),
     }
     (RESULTS_DIR / folder).mkdir(parents=True, exist_ok=True)
     (RESULTS_DIR / folder / f"{name}.json").write_text(json.dumps(results, indent=2))

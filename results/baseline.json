@@ -1,5 +1,5 @@
 {
-  "threshold": null,
+  "threshold": 0.5,
   "val": {
     "TSS": 0.0,
     "HSS": 0.0,

@@ -52,3 +52,4 @@ Results:
 - `results/val_results.csv`, `results/test_results.csv`: scores of every model
 - `plots/`: comparison plots, `plots/confusion_matrices/`: confusion matrices
 - `models/`: trained models
+- W&B runs (tuning sweeps and LSTM training): [data-mining-project-sf](https://wandb.ai/rakshya-panta-texas-christian-university/data-mining-project-sf)
