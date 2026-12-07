@@ -44,7 +44,7 @@ Copy the values from `*_selected_params.json` into `params` in [configs/random_f
 ```bash
 python src/baseline.py        # always predicts "no flare"
 python src/random_forest.py   # rf_last, rf_summary
-python src/lstm.py            # lstm_last, lstm_shuffled, lstm_ordered
+python src/lstm.py            # lstm_last, lstm_ordered
 python src/compare_models.py  # tables and comparison plots
 ```
 

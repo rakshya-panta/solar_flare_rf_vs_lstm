@@ -2,7 +2,11 @@
 __pycache__/
 .DS_Store
 data/
-models/
+models*/
 wandb/
-plots/confusion_matrices
-results/
+plots/confusion_matrices/older/
+plots/confusion_matrices/fixed_threshold/
+results_*/
+results/older/
+results/lstm_tuning.log
+results/lstm_side_experiments.csv

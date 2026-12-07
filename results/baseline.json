@@ -1,0 +1,31 @@
+{
+  "threshold": null,
+  "val": {
+    "TSS": 0.0,
+    "HSS": 0.0,
+    "CSS": 0.0,
+    "accuracy": 0.9772731706365463,
+    "precision": 0.0,
+    "recall": 0.0,
+    "F1": 0.0,
+    "ROC-AUC": 0.5,
+    "TN": 50096,
+    "FP": 0,
+    "FN": 1165,
+    "TP": 0
+  },
+  "test": {
+    "TSS": 0.0,
+    "HSS": 0.0,
+    "CSS": 0.0,
+    "accuracy": 0.9868639288794533,
+    "precision": 0.0,
+    "recall": 0.0,
+    "F1": 0.0,
+    "ROC-AUC": 0.5,
+    "TN": 74375,
+    "FP": 0,
+    "FN": 990,
+    "TP": 0
+  }
+}
